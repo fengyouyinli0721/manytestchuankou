@@ -1,85 +1,90 @@
-# DSH 多窗口并行任务
+# DSH 多窗口并行任务插件
 
-这个仓库是一个无需构建的 DSH bundle，同时提供可在当前 DSH 页面 Console 执行的脚本。它使用 DSH 0.2.2-rc.5 的公开 Client/Host API：为每项任务创建独立 Session，通过 `session/prompt` 并发排队，并使用带 hash 标记的认证 URL 打开对应窗口。
+把多窗口脚本接入 DSH：在聊天输入框上方展开 **多窗口并行**，通过任务表单创建 1–12 个独立会话，并发提交任务、分别打开对应窗口。无需打开开发者工具或粘贴脚本。
 
-## 功能
-
-- 在 Composer 上方提供 **多窗口并行** 面板。
-- 一次配置 1–12 个任务，每项包含绝对路径 `cwd`、`prompt`，可选 `title` 和 `agentPreset`。
-- 先批量创建 Session，再在一次点击中同步打开窗口，之后并发提交非空任务。
-- 窗口使用 DSH 官方 `connection.authenticatedUrl()` 获取登录 URL；不会读取或输出 Cookie/token。
-- 子窗口通过 URL hash 选择 Session，等待 Session/Workspace 列表 ready 后再导航，避免新窗口初始化竞态。
-- 创建、提交、窗口弹出被拦截、网络中断和 Host 明确拒绝分别显示状态；不自动重试可能已执行的请求。
-- `window.dshMultiWindow` 暴露 `prepare()`、`start()`、`open()`，便于 Console 或自动化脚本调用。
+适配 DSH `0.2.2-rc.5`，无需构建、安装脚本或第三方依赖。
 
 ## 安装
 
-在 DSH 的 **Plugins → Add plugin** 中选择本目录，然后刷新/重启 DSH（如果插件管理器报告需要重启，按提示执行）。在已经登录的 Web GUI 中展开 Composer 上方的 **多窗口并行**。
+在 DSH 的 **Plugins → Add plugin** 中选择本目录。安装后刷新页面；若插件管理器提示需要重启，按其提示重启 DSH。本地目录安装会链接到此目录，请保留它。
 
-这个 bundle 没有安装脚本或依赖；`client.js` 由 DSH Module Loader 直接加载，不需要 npm、pnpm 或浏览器扩展。
+插件包名为 `dsh-many-windows`，中文名称为 **多窗口并行任务**。
 
 ## 页面操作
 
-1. 将下方 JSON 中每一项的 `cwd` 改为真实的绝对路径，`prompt` 改为任务；相同目录并行写文件可能互相覆盖。
-2. 点击 **准备会话**。这一步只创建会话，不调用模型；创建好的会话不会因为“下一批”按钮被撤销。
-3. 点击 **打开窗口并开始**。窗口会在点击的同步阶段创建，随后任务并发排队。
-4. 如果浏览器拦截了部分弹窗，点击对应任务行的 **打开此窗口**。如果“提交结果未知”，先到会话列表检查，不要直接重复提交。
-5. 有审批、问题或计划审查时，在对应窗口处理；关闭窗口不会停止任务。
+1. 打开任意工作区的聊天会话，在输入框上方展开 **多窗口并行**。
+2. 为每项任务填写标题、绝对工作目录和任务内容。初始目录取当前会话目录，也可点击 **使用当前目录**。可添加或移除任务，最多 12 项。
+3. 可选填写 Agent 预设 ID；留空沿用 DSH 默认预设。模型与权限使用 DSH 为新会话配置的默认值。
+4. 点击 **准备会话**。此步骤并发创建独立会话并设置标题，不提交任务。
+5. 点击 **打开窗口并开始**。窗口在点击的同步阶段创建，随后 Host 并发提交非空任务；空任务只打开空白会话。
+6. 浏览器可能拦截多个弹窗，点击任务行的 **打开此窗口** 可逐个重开。重开只操作窗口，不重新提交任务。
+7. **核对提交状态** 只查询 Host 中的批次收据，不重复提交。“已提交”表示 DSH 接受了任务，运行进度、结果和审批在各自会话查看。
+8. **下一批（保留已有会话）** 返回编辑表单，不删除已有会话，也不停止任务。
 
-## Console 脚本
-
-在已登录 DSH 页面按 F12，在 Console 粘贴执行：
-
-```js
-const batch = await window.dshMultiWindow.prepare([
-  {
-    title: '分析项目 A',
-    cwd: 'C:\\Projects\\project-a',
-    prompt: '只读检查当前项目，概述结构并列出三个问题。',
-  },
-  {
-    title: '分析项目 B',
-    cwd: 'C:\\Projects\\project-b',
-    prompt: '只读检查当前项目，概述结构并列出三个问题。',
-  },
-])
-await window.dshMultiWindow.start(batch)
-```
-
-未指定 `agentPreset` 时沿用 DSH 当前默认预设；如需显式指定，在每个对象中加入 `agentPreset`。`start(batch, { openWindows: false })` 可只提交任务而不打开窗口。
-
-## JSON 格式
+**JSON 导入 / 导出** 位于表单底部。粘贴数组后点击 **应用 JSON**；点击 **更新 JSON** 将当前表单写入文本框，便于复制保存。
 
 ```json
 [
   {
-    "title": "代码审查",
+    "title": "审查项目 A",
     "cwd": "C:\\Projects\\project-a",
-    "prompt": "只读审查并输出风险清单",
+    "prompt": "只读审查项目并输出风险清单",
     "agentPreset": "standard"
+  },
+  {
+    "title": "审查项目 B",
+    "cwd": "C:\\Projects\\project-b",
+    "prompt": "概述项目结构和测试入口"
   }
 ]
 ```
 
-`cwd` 必须是绝对 Windows (`C:\\...`、`\\\\server\\share`) 或 POSIX (`/...`) 路径；最多 12 项。请勿在任务文本中放置密码、Cookie 或 API key。
+`cwd` 支持 Windows 盘符路径、UNC 路径或 POSIX 绝对路径。目录必须在 DSH Host 所在机器真实存在。多任务写代码请使用不同目录或 Git worktree，以免互相覆盖。
 
-## 运行测试
+## Agent 工具
+
+插件注册原生 `many_windows` 工具，页面和工具调用共用同一套 Host 操作。工具可以准备、启动和查询批次；打开系统窗口由页面按钮执行。
+
+```json
+{"action":"prepare","tasks":[{"title":"分析","cwd":"C:\\Projects\\a","prompt":"只读概述项目结构"}]}
+```
+
+保存返回的 `batchId` 后调用：
+
+```json
+{"action":"start","batchId":"准备步骤返回的 batchId","timeZone":"Asia/Shanghai"}
+```
+
+```json
+{"action":"status","batchId":"同一个 batchId"}
+```
+
+重复启动同一批次会被拒绝。工具结果不会返回窗口登录凭据。新安装的工具若未出现在已有 Agent 的工具列表中，请新建会话后使用。
+
+## Console 兼容接口
+
+已安装插件的页面仍提供 `window.dshMultiWindow.prepare(tasks)`、`start(batch, {openWindows:false})`、`status(batch)`、`open(row)`。如需弹窗，优先点击页面按钮，浏览器可能拒绝 Console 中没有用户点击手势的弹窗。
+
+## 实现与边界
+
+- Host 模块集中实现输入校验、并发创建、标题设置、并发提交及批次状态；认证的 `/api/many-windows/prepare`、`start`、`status` 与 `many_windows` 工具共用它。
+- 窗口 URL 由 DSH 官方 `connection.authenticatedUrl()` 生成，插件不读取浏览器 Cookie。URL 中有临时登录凭据，请勿分享完整地址或 Console 中的 batch 对象。
+- 会话选择标记放在 URL hash 中，经过 DSH 登录重定向后，子窗口等待会话和工作区列表 ready 再选择目标会话。
+- DSH Desktop 是单实例应用，此插件打开多个已认证 Web GUI 窗口，各自连接独立 Host Session。
+- 关闭窗口不停止 Agent。审批和问题仍由 DSH 的对应会话处理。
+- 连接中断或意外错误标为“操作结果未知”，不会自动重试。已拿到 batchId 的批次可核对提交状态；若整个准备请求丢失响应，需先检查会话列表，避免创建重复批次。行级创建异常会保留请求 Session ID 以便核对。
+- 批次状态驻留 Host 内存，最多 100 批，Host 重启或插件卸载后丢失；会话日志仍由 DSH 持久化。表单和页面批次不跨页面刷新保存。状态查询只返回提交收据，不等同于任务完成状态。
+
+## 验证
 
 ```powershell
 npm test
 npm run check
+npm pack --dry-run
 ```
 
-测试覆盖：批量输入校验、并行 Session 创建、独立 requestId、窗口拦截、空任务、失败/未知结果不重试、重复启动保护、认证路由和子窗口导航竞态。
-
-## 安全与限制
-
-- 认证路由仅允许 DSH owner Peer，通过同源认证 admission；返回 URL 使用 `Cache-Control: no-store`。
-- 首次认证重定向会丢 query，所以 Session ID 放在 URL hash；浏览器按重定向规则保留 fragment。若某个浏览器/代理不保留 fragment，可在对应行点击 **打开此窗口** 后手动从会话列表选择。
-- DSH Desktop 是单实例应用；本项目的“多窗口”是多个已认证 Web GUI 窗口和多个 Host Session，不是绕过 Desktop 单实例锁启动多个 Electron 进程。
-- 关闭窗口不会停止 Agent；结果以 DSH 会话日志为准。
-- 多个任务共享同一个 DSH Host 和文件系统。需要并行改代码时，请使用不同目录或预先创建 Git worktree。
+测试覆盖客户端窗口打开顺序、重开反馈、未知结果恢复，以及 Host 输入校验、并发创建和提交、标题失败降级、重复提交保护、工具与 UI 路由共享状态、卸载清理和子窗口导航竞态。
 
 ## 版本
 
-针对 DSH `0.2.2-rc.5` 的公开接口实现。若 DSH 升级后插件出现 API 错误，请先检查 `dsh-client-ui-workspace`、`dsh-api-session-controller` 和 `dsh-client-connection` 的公开契约。
+`1.1.0`：任务表单、JSON 导入导出、当前目录快捷填充、Host 共享批处理操作、原生 Agent 工具、会话标题、提交状态核对及窗口重开反馈。

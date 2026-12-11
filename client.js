@@ -7,7 +7,8 @@ window.__ModuleLoader__.load({
     const NS = 'manyWindows';
     const dictionaries = {
       zh: {
-        toggle: '多窗口并行', hint: '每个任务创建独立会话。先准备，再打开窗口并同时提交任务。请把示例 cwd 改成真实绝对路径；空 prompt 只打开空白会话。',
+        toggle: '多窗口并行', hint: '每个任务使用独立会话。填写工作目录和任务，先准备会话，再打开窗口并同时开始。空任务只打开空白会话。',
+        title: '标题', cwd: '工作目录（绝对路径）', prompt: '任务内容', preset: 'Agent 预设（可选）', defaultPreset: '沿用 DSH 默认预设', add: '添加任务', remove: '移除任务 {index}', json: 'JSON 导入 / 导出', import: '应用 JSON', export: '更新 JSON', useCurrent: '使用当前目录', checkStatus: '核对提交状态', preparingHint: '正在创建独立会话，尚未提交任务。', requestedSession: '请求会话 ID（创建结果未确认）：{id}', warning: '标题设置失败：{message}',
         plan: '任务配置（JSON 数组）', prepare: '准备会话', preparing: '正在准备…',
         start: '打开窗口并开始', starting: '正在提交…', reset: '下一批（保留已有会话）', open: '打开此窗口',
         ready: '待启动', submitting: '正在提交…', submitted: '已提交', idle: '空白会话', failed: '失败', unknown: '操作结果未知', windowUnconfirmed: '窗口未确认打开，请点击重开', navigation: '窗口导航失败：{message}', workspaceUnavailable: '工作区不可用', sessionNotFound: '找不到会话：{id}', sessionInitTimeout: '会话初始化超时', invalidJson: '任务配置不是有效 JSON。',
@@ -22,7 +23,8 @@ window.__ModuleLoader__.load({
         rejected: 'DSH 拒绝了请求。', empty: '没有准备成功的会话。',
       },
       en: {
-        toggle: 'Parallel windows', hint: 'Each task gets an independent session. Prepare, then open windows and submit together. Replace example cwd values with real absolute paths; an empty prompt only opens a blank session.',
+        toggle: 'Parallel windows', hint: 'Each task uses an independent session. Enter a directory and task, prepare sessions, then open windows and start together. An empty task opens a blank session.',
+        title: 'Title', cwd: 'Working directory (absolute path)', prompt: 'Task', preset: 'Agent preset (optional)', defaultPreset: 'Use the DSH default preset', add: 'Add task', remove: 'Remove task {index}', json: 'JSON import / export', import: 'Apply JSON', export: 'Update JSON', useCurrent: 'Use current directory', checkStatus: 'Check submission status', preparingHint: 'Creating independent sessions. Tasks have not been submitted.', requestedSession: 'Requested session ID (creation unconfirmed): {id}', warning: 'Could not set title: {message}',
         plan: 'Task configuration (JSON array)', prepare: 'Prepare sessions', preparing: 'Preparing…',
         start: 'Open windows and start', starting: 'Submitting…', reset: 'Next batch (keep sessions)', open: 'Open this window',
         ready: 'Ready', submitting: 'Submitting…', submitted: 'Submitted', idle: 'Empty session', failed: 'Failed', unknown: 'Outcome unknown', windowUnconfirmed: 'Window not confirmed; click to reopen', navigation: 'Window navigation failed: {message}', workspaceUnavailable: 'Workspace unavailable', sessionNotFound: 'Session not found: {id}', sessionInitTimeout: 'Session initialization timed out', invalidJson: 'Task configuration is not valid JSON.',
@@ -51,41 +53,48 @@ window.__ModuleLoader__.load({
       });
     }
 
-    /** The injected transport is also used by behavioral tests. No retries of mutating RPCs. */
-    function createRunner({ rpc, getLaunchUrl, openWindow, uuid, timeZone, t, notify = () => {} }) {
+    /** Host owns mutations; windows open synchronously in the user's click. */
+    function createRunner({ api, getLaunchUrl, openWindow, timeZone, t, notify = () => {} }) {
       let busy = false;
       let disposed = false;
       const batches = new WeakSet();
       function check() { if (disposed) throw new Error(t('unavailable')); if (busy) throw new Error(t('busy')); }
+      function merge(batch, next) {
+        batch.started = next.started;
+        next.rows.forEach((row, index) => {
+          const previous = batch.rows[index];
+          delete previous.error;
+          delete previous.titleError;
+          Object.assign(previous, row);
+        });
+        notify(batch);
+      }
+      function open(row, batch) {
+        if (disposed) throw new Error(t('unavailable'));
+        try { row.windowUnconfirmed = !openWindow(row.url, row.sessionId); }
+        catch { row.windowUnconfirmed = true; }
+        notify(batch);
+      }
       return {
         async prepare(input) {
           check();
           const tasks = normalizeTasks(input, t('invalid'));
           busy = true;
           try {
-            // Acquire an official authenticated URL before creating any sessions.
             const launchUrl = await getLaunchUrl();
             if (disposed) throw new Error(t('unavailable'));
-            const batch = { rows: tasks.map(task => ({ task, phase: 'creating' })), started: false };
+            const result = await api('prepare', { tasks });
+            const batch = { ...result, rows: result.rows.map(row => {
+              if (!row.sessionId) return row;
+              const url = new URL(launchUrl);
+              url.hash = new URLSearchParams({ 'dsh-many-windows': row.sessionId }).toString();
+              return { ...row, url: url.href };
+            }) };
             batches.add(batch);
             notify(batch);
-            await Promise.all(batch.rows.map(async row => {
-              try {
-                const request = { sessionId: uuid(), cwd: row.task.cwd, ...(row.task.agentPreset ? { agentPreset: row.task.agentPreset } : {}) };
-                const result = await rpc('session/create', { request });
-                if (typeof result?.sessionId !== 'string' || !result.sessionId) throw new Error(t('protocol'));
-                row.sessionId = result.sessionId;
-                const url = new URL(launchUrl);
-                url.hash = new URLSearchParams({ 'dsh-many-windows': row.sessionId }).toString();
-                row.url = url.href;
-                row.phase = 'ready';
-              } catch (error) { row.phase = error.definitive ? 'failed' : 'unknown'; row.error = error.message; }
-              notify(batch);
-            }));
             return batch;
           } finally { busy = false; }
         },
-        // This function opens windows BEFORE its first asynchronous operation, within the click gesture.
         async start(batch, { openWindows = true } = {}) {
           check();
           if (!batch || !batches.has(batch)) throw new Error(t('noBatch'));
@@ -94,33 +103,26 @@ window.__ModuleLoader__.load({
           if (!rows.length) throw new Error(t('empty'));
           batch.started = true;
           busy = true;
-          notify(batch);
           try {
-            if (openWindows) rows.forEach(row => {
-              try { row.windowUnconfirmed = !openWindow(row.url, row.sessionId); }
-              catch { row.windowUnconfirmed = true; }
-            });
-            rows.forEach(row => { if (row.task.prompt.trim()) row.phase = 'submitting'; });
+            if (openWindows) rows.forEach(row => open(row, batch));
+            rows.forEach(row => { row.phase = row.task.prompt.trim() ? 'submitting' : 'idle'; });
             notify(batch);
-            await Promise.all(rows.map(async row => {
-              if (!row.task.prompt.trim()) { row.phase = 'idle'; notify(batch); return; }
-              row.requestId = uuid();
-              try {
-                const result = await rpc('session/prompt', { request: {
-                  requestId: row.requestId, sessionId: row.sessionId, mode: 'queue',
-                  content: [{ type: 'text', text: row.task.prompt }], clientTimeZone: timeZone(),
-                } });
-                if (result?.accepted !== true) throw new Error(t('protocol'));
-                row.phase = 'submitted';
-              } catch (error) {
-                row.phase = error.definitive ? 'failed' : 'unknown';
-                row.error = error.message;
-              }
+            try { merge(batch, await api('start', { batchId: batch.batchId, timeZone: timeZone() })); }
+            catch (error) {
+              rows.forEach(row => { row.phase = error.definitive ? 'failed' : 'unknown'; row.error = error.message; });
               notify(batch);
-            }));
+            }
             return batch;
           } finally { busy = false; }
         },
+        async status(batch) {
+          check();
+          if (!batch || !batches.has(batch)) throw new Error(t('noBatch'));
+          busy = true;
+          try { merge(batch, await api('status', { batchId: batch.batchId })); return batch; }
+          finally { busy = false; }
+        },
+        open,
         dispose() { disposed = true; },
       };
     }
@@ -131,7 +133,14 @@ window.__ModuleLoader__.load({
       .dsh-mw-panel{display:grid;gap:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:12px;margin:4px 0;max-height:55vh;overflow:auto}
       .dsh-mw p{margin:0;font-size:12px;line-height:1.5}
       .dsh-mw label{display:grid;gap:6px;font-size:12px}
-      .dsh-mw textarea{width:100%;min-height:150px;box-sizing:border-box;resize:vertical;font:12px/1.5 monospace;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:8px}
+      .dsh-mw textarea,.dsh-mw input{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:8px}
+      .dsh-mw textarea{min-height:80px;resize:vertical;font-size:12px;line-height:1.5}
+      .dsh-mw input{min-width:0;font-size:12px}
+      .dsh-mw fieldset{min-width:0;margin:0;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;display:grid;gap:8px}
+      .dsh-mw legend{font-size:12px;padding:0 4px}
+      .dsh-mw-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .dsh-mw-json textarea{font-family:monospace;min-height:150px}
+      @media(max-width:600px){.dsh-mw-fields{grid-template-columns:1fr}}
       .dsh-mw button{font:inherit;font-size:12px;cursor:pointer;color:inherit;background:var(--dsw-alias-button-floating-fill);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:6px 10px}
       .dsh-mw button:hover{background:var(--dsw-alias-button-floating-hover)}
       .dsh-mw button:disabled{opacity:.5;cursor:default}
@@ -142,17 +151,22 @@ window.__ModuleLoader__.load({
       .dsh-mw button:focus-visible,.dsh-mw textarea:focus-visible,.dsh-mw summary:focus-visible{outline:2px solid var(--dsw-alias-brand-text);outline-offset:2px}
     `;
 
-    function Launcher({ t, controller, initialPlan }) {
-      const [text, setText] = React.useState(initialPlan);
+    function Launcher({ t, controller, useSessions, sessionId }) {
+      const currentCwd = useSessions(state => state.byId[sessionId]?.cwd || '');
+      const blank = () => ({ title: '', cwd: currentCwd, prompt: '', agentPreset: '' });
+      const [tasks, setTasks] = React.useState(() => [blank(), blank()]);
+      const [text, setText] = React.useState('');
       const [batch, setBatch] = React.useState(null);
       const [busy, setBusy] = React.useState('');
       const [error, setError] = React.useState('');
       const [, redraw] = React.useState(0);
       React.useEffect(() => controller.subscribe(value => { setBatch(value); redraw(n => n + 1); }), [controller]);
+      const plan = () => tasks.map(({ agentPreset, ...task }) => ({ ...task, ...(agentPreset.trim() ? { agentPreset: agentPreset.trim() } : {}) }));
+      function update(index, key, value) { setTasks(list => list.map((task, i) => i === index ? { ...task, [key]: value } : task)); }
       async function prepare() {
         setError(''); setBusy('prepare');
-        try { setBatch(await controller.prepare(JSON.parse(text))); }
-        catch (e) { setError(e instanceof SyntaxError ? t('invalidJson') : e.message); }
+        try { setBatch(await controller.prepare(plan())); }
+        catch (e) { setError(e.message); }
         finally { setBusy(''); }
       }
       async function start() {
@@ -161,23 +175,53 @@ window.__ModuleLoader__.load({
         catch (e) { setError(e.message); }
         finally { setBusy(''); }
       }
+      async function status() {
+        setError(''); setBusy('status');
+        try { await controller.status(batch); }
+        catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+      function importJson() {
+        try { setTasks(normalizeTasks(JSON.parse(text), t('invalid')).map(task => ({ ...task, agentPreset: task.agentPreset || '' }))); setError(''); }
+        catch (e) { setError(e instanceof SyntaxError ? t('invalidJson') : e.message); }
+      }
+      const locked = !!busy || !!batch;
       return h('details', { className: 'dsh-mw', open: controller.navigationError ? true : undefined },
         h('style', null, CSS), h('summary', null, t('toggle')),
         h('div', { className: 'dsh-mw-panel' },
           controller.navigationError && h('p', { role: 'alert' }, t(controller.navigationError.key, controller.navigationError.values)),
           h('p', null, t('hint')),
-          h('label', null, t('plan'), h('textarea', { value: text, disabled: !!busy || !!batch, spellCheck: false, onChange: e => setText(e.target.value) })),
+          !batch && tasks.map((task, i) => h('fieldset', { key: i, disabled: locked },
+            h('legend', null, t('task', { index: i + 1 })),
+            h('div', { className: 'dsh-mw-fields' },
+              h('label', null, t('title'), h('input', { value: task.title, maxLength: 120, onChange: e => update(i, 'title', e.target.value) })),
+              h('label', null, t('preset'), h('input', { value: task.agentPreset, placeholder: t('defaultPreset'), onChange: e => update(i, 'agentPreset', e.target.value) }))),
+            h('label', null, t('cwd'), h('input', { value: task.cwd, placeholder: 'C:\\Projects\\project', onChange: e => update(i, 'cwd', e.target.value) })),
+            h('label', null, t('prompt'), h('textarea', { value: task.prompt, onChange: e => update(i, 'prompt', e.target.value) })),
+            h('div', { className: 'dsh-mw-actions' },
+              currentCwd && h('button', { type: 'button', onClick: () => update(i, 'cwd', currentCwd) }, t('useCurrent')),
+              h('button', { type: 'button', disabled: tasks.length === 1, onClick: () => setTasks(list => list.filter((_, index) => index !== i)) }, t('remove', { index: i + 1 }))))),
+          !batch && h('div', { className: 'dsh-mw-actions' }, h('button', { type: 'button', disabled: locked || tasks.length >= 12, onClick: () => setTasks(list => [...list, blank()]) }, t('add'))),
+          !batch && h('details', { className: 'dsh-mw-json' }, h('summary', null, t('json')),
+            h('label', null, t('plan'), h('textarea', { value: text, disabled: locked, spellCheck: false, onChange: e => setText(e.target.value) })),
+            h('div', { className: 'dsh-mw-actions' },
+              h('button', { type: 'button', disabled: locked, onClick: importJson }, t('import')),
+              h('button', { type: 'button', disabled: locked, onClick: () => setText(JSON.stringify(plan(), null, 2)) }, t('export')))),
           h('div', { className: 'dsh-mw-actions' },
             !batch && h('button', { type: 'button', disabled: !!busy, onClick: prepare }, t(busy === 'prepare' ? 'preparing' : 'prepare')),
             batch && (!batch.started || busy === 'start') && h('button', { type: 'button', disabled: !!busy || batch.started || !batch.rows.some(r => r.phase === 'ready'), onClick: start }, t(busy === 'start' ? 'starting' : 'start')),
+            batch?.started && h('button', { type: 'button', disabled: !!busy, onClick: status }, t('checkStatus')),
             batch && h('button', { type: 'button', disabled: !!busy, onClick: () => { setBatch(null); setError(''); controller.clear(); } }, t('reset'))),
-          busy === 'start' && h('p', { role: 'status', 'aria-live': 'polite' }, t('starting')),
+          busy && h('p', { role: 'status', 'aria-live': 'polite' }, t(busy === 'prepare' ? 'preparingHint' : 'starting')),
           error && h('p', { role: 'alert' }, t('error', { message: error })),
           h('div', { 'aria-live': 'polite' }, batch && h('ul', null, ...batch.rows.map((row, i) => h('li', { key: i },
-            h('strong', null, row.task.title, ' · ', t(row.phase)),
+            h('strong', null, row.task.title || t('task', { index: i + 1 }), ' · ', t(row.phase)),
+            h('span', { className: 'dsh-mw-status' }, row.task.cwd),
             row.windowUnconfirmed && h('span', { className: 'dsh-mw-status' }, t('windowUnconfirmed')),
             row.sessionId && h('span', { className: 'dsh-mw-status' }, t('session', { id: row.sessionId })),
+            !row.sessionId && row.requestedSessionId && h('span', { className: 'dsh-mw-status' }, t('requestedSession', { id: row.requestedSessionId })),
             row.error && h('span', { className: 'dsh-mw-status' }, row.error),
+            row.titleError && h('span', { className: 'dsh-mw-status' }, t('warning', { message: row.titleError })),
             row.url && h('button', { type: 'button', onClick: () => controller.open(row) }, t('open')))))),
           batch && h('p', null, t('popup')),
           h('p', null, t('accepted')), h('p', null, t('shared'))));
@@ -221,38 +265,28 @@ window.__ModuleLoader__.load({
         const listeners = new Set();
         let current = null;
         let alive = true;
-        async function rpc(method, args) {
-          const rpcId = crypto.randomUUID();
+        async function request(action, args) {
           let response;
           try {
-            response = await fetch(new URL(`api/${method}`, location.href), {
+            response = await fetch(new URL(`api/many-windows/${action}`, location.href), {
               method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } }),
-              signal: AbortSignal.timeout(60000),
+              body: JSON.stringify(args), signal: AbortSignal.timeout(120000),
             });
           } catch { throw new Error(t('transport')); }
+          let result;
+          try { result = await response.json(); } catch { throw new Error(t('protocol')); }
           if (!response.ok) {
-            const error = new Error(`${t('rejected')} (HTTP ${response.status})`);
-            error.definitive = [400, 401, 403, 404, 413, 415].includes(response.status);
+            const error = new Error(result.error?.message || result.error || `${t('rejected')} (HTTP ${response.status})`);
+            error.definitive = [400, 401, 403, 404, 409, 413, 415].includes(response.status);
             throw error;
           }
-          let frame;
-          try { frame = await response.json(); } catch { throw new Error(t('protocol')); }
-          if (frame?.rpcId !== rpcId || frame.type !== 'server-response') throw new Error(t('protocol'));
-          if (frame.result?.ok === false) {
-            const failure = frame.result.error;
-            if (typeof failure?.code !== 'string' || typeof failure.message !== 'string') throw new Error(t('protocol'));
-            const error = new Error(`${failure.code}: ${failure.message}`);
-            error.definitive = true;
-            throw error;
-          }
-          if (frame.result?.ok !== true) throw new Error(t('protocol'));
-          return frame.result.value;
+          if (!result || typeof result.batchId !== 'string' || !Array.isArray(result.rows)) throw new Error(t('protocol'));
+          return result;
         }
-        const open = row => window.open(row.url, `dsh-many-windows-${row.sessionId}`, 'popup,width=1050,height=800,resizable=yes,scrollbars=yes');
         const runner = createRunner({
-          rpc, openWindow: (url, sessionId) => open({ url, sessionId }),
-          uuid: () => crypto.randomUUID(), timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+          api: request,
+          openWindow: (url, id) => window.open(url, `dsh-many-windows-${id}`, 'popup,width=1050,height=800,resizable=yes,scrollbars=yes'),
+          timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
           t, notify: batch => { current = batch; if (alive) listeners.forEach(fn => fn(batch)); },
           async getLaunchUrl() {
             const response = await fetch(new URL('api/many-windows/launch-url', location.href), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -264,8 +298,9 @@ window.__ModuleLoader__.load({
           },
         });
         const api = {
-          version: '1.0.0', prepare: input => runner.prepare(input), start: (batch, options) => runner.start(batch, options),
-          open, clear() { current = null; listeners.forEach(fn => fn(null)); },
+          version: '1.1.0', prepare: input => runner.prepare(input), start: (batch, options) => runner.start(batch, options),
+          status: batch => runner.status(batch), open: row => runner.open(row, current),
+          clear() { current = null; listeners.forEach(fn => fn(null)); },
           subscribe(fn) { listeners.add(fn); if (current) fn(current); return () => listeners.delete(fn); },
         };
         ctx.effect(() => {
@@ -280,13 +315,9 @@ window.__ModuleLoader__.load({
           openSession: id => ctx.uiWorkspace.openSession(id),
           onError: (key, values) => { api.navigationError = { key, values }; listeners.forEach(fn => fn(current)); },
         }));
-        const initialPlan = JSON.stringify([
-          { title: t('task', { index: 1 }), cwd: 'C:\\Projects\\project-a', prompt: '' },
-          { title: t('task', { index: 2 }), cwd: 'C:\\Projects\\project-b', prompt: '' },
-        ], null, 2);
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock', id: 'dsh-many-windows.launcher', order: 40, locale: NS,
-          inject: () => ({ controller: api, initialPlan }),
+          inject: () => ({ controller: api }),
         }, Launcher));
       },
     };

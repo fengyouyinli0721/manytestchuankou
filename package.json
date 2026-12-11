@@ -1,6 +1,6 @@
 {
   "name": "dsh-many-windows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Create independent DSH sessions and run tasks concurrently in separate windows.",
   "type": "module",
   "private": true,
@@ -8,8 +8,8 @@
   "repository": { "type": "git", "url": "https://github.com/fengyouyinli0721/manytestchuankou.git" },
   "engines": { "node": ">=22" },
   "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["index.js", "client.js", "cordis.patch.yml", "locale", "icon.svg", "README.md", "scripts", "examples", "LICENSE"],
-  "scripts": { "test": "node --test", "check": "node --check index.js && node --check client.js && node --check scripts/run-in-dsh.js" },
+  "files": ["index.js", "host-runner.js", "client.js", "cordis.patch.yml", "locale", "icon.svg", "README.md", "scripts", "examples", "LICENSE"],
+  "scripts": { "test": "node --test", "check": "node --check index.js && node --check host-runner.js && node --check client.js && node --check scripts/run-in-dsh.js" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-locale"] }
