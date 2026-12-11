@@ -7,7 +7,23 @@ let definition;
 vm.runInNewContext(await fs.readFile(new URL('../client.js', import.meta.url), 'utf8'), {
   window: { __ModuleLoader__: { load: value => { definition = value; } } }, URL, URLSearchParams,
 });
-const { createRunner, normalizeTasks, buildWindowTasks } = definition.factory(() => ({}));
+const { createRunner, normalizeTasks, buildWindowTasks, resolveLaunchUrl } = definition.factory(() => ({}));
+
+test('Desktop launch links use the owned HTTP Host instead of the custom page origin', () => {
+  const launch = 'http://127.0.0.1:63627/?token=fixture-only';
+  assert.equal(resolveLaunchUrl(launch, 'dsh-app://app/', 'http://127.0.0.1:63627', 'auth'), launch);
+  assert.throws(() => resolveLaunchUrl(launch, 'dsh-app://app/', undefined, 'auth'), /auth/);
+  assert.throws(() => resolveLaunchUrl(launch, 'dsh-app://other/', 'http://127.0.0.1:63627', 'auth'), /auth/);
+  assert.throws(() => resolveLaunchUrl('http://127.0.0.1:9999/?token=x', 'dsh-app://app/', 'http://127.0.0.1:63627', 'auth'), /auth/);
+});
+
+test('browser launch links remain same-origin and reject invalid or credentialed destinations', () => {
+  const launch = 'https://dsh.example/mount/?token=fixture-only';
+  assert.equal(resolveLaunchUrl(launch, 'https://dsh.example/mount/', undefined, 'auth'), launch);
+  for (const value of ['https://other.example/?token=x', 'javascript:alert(1)', 'not a URL', 'https://user:pass@dsh.example/']) {
+    assert.throws(() => resolveLaunchUrl(value, 'https://dsh.example/', undefined, 'auth'), /auth/);
+  }
+});
 
 test('window count expands a shared task into distinct named tasks without mutating input', () => {
   const template = [{ cwd: 'C:\\Projects\\a', prompt: 'same operation', title: 'shared', agentPreset: ' standard ' }];

@@ -68,7 +68,8 @@
 ## 实现与边界
 
 - Host 模块集中实现输入校验、并发创建、标题设置、并发提交及批次状态；认证的 `/api/many-windows/prepare`、`start`、`status` 与 `many_windows` 工具共用它。
-- 窗口 URL 由 DSH 官方 `connection.authenticatedUrl()` 生成，插件不读取浏览器 Cookie。URL 中有临时登录凭据，请勿分享完整地址或 Console 中的 batch 对象。
+- 窗口 URL 由 DSH 官方 `connection.authenticatedUrl()` 生成，插件不读取浏览器 Cookie。浏览器页只接受同源链接；Desktop 的 `dsh-app://app` 页面按桌面提供的 `streamBaseUrl` 核对 Host 来源。URL 中有临时登录凭据，请勿分享完整地址或 Console 中的 batch 对象。
+- 入口按钮沿用 DSH 主题；点击展开后的设置面板使用不透明纯黑底和白字。
 - 会话选择标记放在 URL hash 中，经过 DSH 登录重定向后，子窗口等待会话和工作区列表 ready 再选择目标会话。
 - DSH Desktop 是单实例应用，此插件打开多个已认证 Web GUI 窗口，各自连接独立 Host Session。
 - 同步范围是任务的并发提交与启动。后续输入、审批和鼠标键盘操作由各窗口单独处理。

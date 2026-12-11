@@ -66,6 +66,20 @@ window.__ModuleLoader__.load({
       })), message);
     }
 
+    function resolveLaunchUrl(value, pageHref, streamBaseUrl, message) {
+      try {
+        const page = new URL(pageHref);
+        const expected = page.protocol === 'dsh-app:' && page.hostname === 'app'
+          ? new URL(streamBaseUrl)
+          : page;
+        const url = new URL(value);
+        if (!['http:', 'https:'].includes(expected.protocol)
+          || !['http:', 'https:'].includes(url.protocol)
+          || url.origin !== expected.origin || url.username || url.password) throw new Error();
+        return url.href;
+      } catch { throw new Error(message); }
+    }
+
     /** Host owns mutations; windows open synchronously in the user's click. */
     function createRunner({ api, getLaunchUrl, openWindow, timeZone, t, notify = () => {} }) {
       let busy = false;
@@ -141,8 +155,9 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-      .dsh-mw{font:inherit;color:#fff;background:#000;color-scheme:dark;max-width:100%;padding:4px 0;--dsw-alias-bg-base:#000;--dsw-alias-border-l1:#666;--dsw-alias-button-floating-fill:#000;--dsw-alias-button-floating-hover:#222;--dsw-alias-brand-text:#fff}
-      .dsh-mw input::placeholder,.dsh-mw textarea::placeholder{color:#bfbfbf;opacity:1}
+      .dsh-mw{font:inherit;color:inherit;max-width:100%;padding:4px 0}
+      .dsh-mw-panel{color:#fff;background:#000;color-scheme:dark;--dsw-alias-bg-base:#000;--dsw-alias-border-l1:#666;--dsw-alias-button-floating-fill:#000;--dsw-alias-button-floating-hover:#222;--dsw-alias-brand-text:#fff}
+      .dsh-mw-panel input::placeholder,.dsh-mw-panel textarea::placeholder{color:#bfbfbf;opacity:1}
       .dsh-mw summary{cursor:pointer;list-style:revert;font-size:12px;padding:4px}
       .dsh-mw-panel{display:grid;gap:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:12px;margin:4px 0;max-height:55vh;overflow:auto}
       .dsh-mw p{margin:0;font-size:12px;line-height:1.5}
@@ -312,6 +327,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'uiWorkspace', 'sessions', 'workspaces'],
       createRunner,
       buildWindowTasks,
+      resolveLaunchUrl,
       normalizeTasks,
       installTargetNavigation,
       apply(ctx) {
@@ -347,9 +363,7 @@ window.__ModuleLoader__.load({
             const response = await fetch(new URL('api/many-windows/launch-url', location.href), { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
             if (!response.ok) throw new Error(`${t('auth')} (HTTP ${response.status})`);
             const result = await response.json();
-            const url = new URL(result.url);
-            if (!['http:', 'https:'].includes(url.protocol) || url.origin !== location.origin) throw new Error(t('auth'));
-            return url.href;
+            return resolveLaunchUrl(result.url, location.href, window.__DSH_TRANSPORT__?.streamBaseUrl, t('auth'));
           },
         });
         const api = {
