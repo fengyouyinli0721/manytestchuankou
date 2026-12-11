@@ -141,7 +141,8 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-      .dsh-mw{font:inherit;color:inherit;max-width:100%;padding:4px 0}
+      .dsh-mw{font:inherit;color:#fff;background:#000;color-scheme:dark;max-width:100%;padding:4px 0;--dsw-alias-bg-base:#000;--dsw-alias-border-l1:#666;--dsw-alias-button-floating-fill:#000;--dsw-alias-button-floating-hover:#222;--dsw-alias-brand-text:#fff}
+      .dsh-mw input::placeholder,.dsh-mw textarea::placeholder{color:#bfbfbf;opacity:1}
       .dsh-mw summary{cursor:pointer;list-style:revert;font-size:12px;padding:4px}
       .dsh-mw-panel{display:grid;gap:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:12px;margin:4px 0;max-height:55vh;overflow:auto}
       .dsh-mw p{margin:0;font-size:12px;line-height:1.5}
