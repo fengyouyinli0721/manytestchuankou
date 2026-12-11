@@ -1,6 +1,6 @@
 {
   "name": "dsh-many-windows",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Create independent DSH sessions and run tasks concurrently in separate windows.",
   "type": "module",
   "private": true,

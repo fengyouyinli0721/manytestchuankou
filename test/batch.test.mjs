@@ -7,7 +7,32 @@ let definition;
 vm.runInNewContext(await fs.readFile(new URL('../client.js', import.meta.url), 'utf8'), {
   window: { __ModuleLoader__: { load: value => { definition = value; } } }, URL, URLSearchParams,
 });
-const { createRunner, normalizeTasks } = definition.factory(() => ({}));
+const { createRunner, normalizeTasks, buildWindowTasks } = definition.factory(() => ({}));
+
+test('window count expands a shared task into distinct named tasks without mutating input', () => {
+  const template = [{ cwd: 'C:\\Projects\\a', prompt: 'same operation', title: 'shared', agentPreset: ' standard ' }];
+  const result = buildWindowTasks(template, 3, true, 'invalid', i => `Window ${i}`);
+  assert.equal(result.length, 3);
+  assert.equal(new Set(result.map(task => task.title)).size, 3);
+  assert.ok(result.every(task => task.prompt === 'same operation' && task.agentPreset === 'standard'));
+  assert.notEqual(result[0], result[1]);
+  assert.ok(Object.isFrozen(result[0]));
+  assert.throws(() => { result[0].prompt = 'changed'; }, TypeError);
+  assert.equal(result[1].prompt, 'same operation');
+  assert.equal(template[0].prompt, 'same operation');
+  assert.equal(buildWindowTasks(template, 1, true, 'invalid', String).length, 1);
+  assert.equal(buildWindowTasks(template, 12, true, 'invalid', String).length, 12);
+  for (const count of [0, 13, 1.5, NaN]) assert.throws(() => buildWindowTasks(template, count, true, 'invalid', String), /invalid/);
+});
+
+test('individual window configuration keeps its own task and validates the selected count', () => {
+  const input = [{ cwd: '/a', prompt: 'A', agentPreset: '' }, { cwd: '/b', prompt: 'B', agentPreset: '' }];
+  const result = buildWindowTasks(input, 2, false, 'invalid', String);
+  assert.equal(result[0].prompt, 'A');
+  assert.equal(result[1].prompt, 'B');
+  assert.ok(!('agentPreset' in result[0]));
+  assert.throws(() => buildWindowTasks(input, 3, false, 'invalid', String), /invalid/);
+});
 const tasks = [{ cwd: 'C:\\Projects\\a', prompt: 'Analyze A', title: 'A' }, { cwd: '/projects/b', prompt: '', title: 'B' }];
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function setup(overrides = {}) {

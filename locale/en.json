@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Parallel task windows",
-    "description": "Expand Parallel windows above the DSH composer. Configure 1–12 tasks with titles, absolute working directories, prompts, and optional Agent presets in a form or import JSON. Prepare independent sessions, then open windows and submit concurrently. The many_windows agent tool uses the same Host operations. Browser popup policies may require reopening windows individually. Closing a window does not stop its task."
+    "description": "Click Sync task windows above the DSH composer, choose 1–12 windows, and submit a shared task concurrently or configure each window separately. Includes JSON import and export and submission status checks. Synchronization covers task submission; later input and approvals stay separate. Browser popup policies may require reopening windows individually."
   }
 }

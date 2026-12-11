@@ -7,7 +7,8 @@ window.__ModuleLoader__.load({
     const NS = 'manyWindows';
     const dictionaries = {
       zh: {
-        toggle: '多窗口并行', hint: '每个任务使用独立会话。填写工作目录和任务，先准备会话，再打开窗口并同时开始。空任务只打开空白会话。',
+        toggle: '多窗口同步', hint: '指定 1–12 个窗口，统一填写任务后同时发送，或切换到分别设置。每个窗口使用独立会话。',
+        count: '窗口数量', sameTask: '所有窗口执行同一任务', separateTask: '分别设置每个窗口', syncHint: '同一任务会同时提交到所选数量的独立会话。后续输入、审批和鼠标键盘操作由各窗口单独处理。', windowTitle: '窗口 {index}', individualHint: '每个窗口提交各自填写的任务，统一启动。后续输入、审批和鼠标键盘操作由各窗口单独处理。',
         title: '标题', cwd: '工作目录（绝对路径）', prompt: '任务内容', preset: 'Agent 预设（可选）', defaultPreset: '沿用 DSH 默认预设', add: '添加任务', remove: '移除任务 {index}', json: 'JSON 导入 / 导出', import: '应用 JSON', export: '更新 JSON', useCurrent: '使用当前目录', checkStatus: '核对提交状态', preparingHint: '正在创建独立会话，尚未提交任务。', requestedSession: '请求会话 ID（创建结果未确认）：{id}', warning: '标题设置失败：{message}',
         plan: '任务配置（JSON 数组）', prepare: '准备会话', preparing: '正在准备…',
         start: '打开窗口并开始', starting: '正在提交…', reset: '下一批（保留已有会话）', open: '打开此窗口',
@@ -23,7 +24,8 @@ window.__ModuleLoader__.load({
         rejected: 'DSH 拒绝了请求。', empty: '没有准备成功的会话。',
       },
       en: {
-        toggle: 'Parallel windows', hint: 'Each task uses an independent session. Enter a directory and task, prepare sessions, then open windows and start together. An empty task opens a blank session.',
+        toggle: 'Sync task windows', hint: 'Choose 1–12 windows and send a shared task together, or configure each window separately. Each window uses an independent session.',
+        count: 'Number of windows', sameTask: 'Run the same task in every window', separateTask: 'Configure each window separately', syncHint: 'The shared task is submitted concurrently to independent sessions. Later input, approvals, and mouse or keyboard actions remain separate.', windowTitle: 'Window {index}', individualHint: 'Each window submits its own task and starts together. Later input, approvals, and mouse or keyboard actions remain separate.',
         title: 'Title', cwd: 'Working directory (absolute path)', prompt: 'Task', preset: 'Agent preset (optional)', defaultPreset: 'Use the DSH default preset', add: 'Add task', remove: 'Remove task {index}', json: 'JSON import / export', import: 'Apply JSON', export: 'Update JSON', useCurrent: 'Use current directory', checkStatus: 'Check submission status', preparingHint: 'Creating independent sessions. Tasks have not been submitted.', requestedSession: 'Requested session ID (creation unconfirmed): {id}', warning: 'Could not set title: {message}',
         plan: 'Task configuration (JSON array)', prepare: 'Prepare sessions', preparing: 'Preparing…',
         start: 'Open windows and start', starting: 'Submitting…', reset: 'Next batch (keep sessions)', open: 'Open this window',
@@ -51,6 +53,17 @@ window.__ModuleLoader__.load({
         if (task.agentPreset !== undefined && (typeof task.agentPreset !== 'string' || !task.agentPreset.trim())) throw new Error(message);
         return Object.freeze({ cwd, prompt: task.prompt, title: task.title || `#${i + 1}`, ...(task.agentPreset ? { agentPreset: task.agentPreset.trim() } : {}) });
       });
+    }
+
+    function buildWindowTasks(tasks, count, shared, message, titleFor) {
+      if (!Number.isInteger(count) || count < 1 || count > 12) throw new Error(message);
+      const selected = shared
+        ? Array.from({ length: count }, (_, index) => ({ ...tasks[0], title: titleFor(index + 1) }))
+        : tasks.slice(0, count);
+      if (selected.length !== count) throw new Error(message);
+      return normalizeTasks(selected.map(({ agentPreset, ...task }) => ({
+        ...task, ...(agentPreset?.trim() ? { agentPreset: agentPreset.trim() } : {}),
+      })), message);
     }
 
     /** Host owns mutations; windows open synchronously in the user's click. */
@@ -133,7 +146,9 @@ window.__ModuleLoader__.load({
       .dsh-mw-panel{display:grid;gap:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:12px;margin:4px 0;max-height:55vh;overflow:auto}
       .dsh-mw p{margin:0;font-size:12px;line-height:1.5}
       .dsh-mw label{display:grid;gap:6px;font-size:12px}
-      .dsh-mw textarea,.dsh-mw input{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:8px}
+      .dsh-mw textarea,.dsh-mw input,.dsh-mw select{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:8px}
+      .dsh-mw .dsh-mw-choice{display:flex;align-items:center;gap:8px}
+      .dsh-mw input[type=checkbox]{width:auto;margin:0}
       .dsh-mw textarea{min-height:80px;resize:vertical;font-size:12px;line-height:1.5}
       .dsh-mw input{min-width:0;font-size:12px}
       .dsh-mw fieldset{min-width:0;margin:0;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;display:grid;gap:8px}
@@ -148,21 +163,48 @@ window.__ModuleLoader__.load({
       .dsh-mw ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
       .dsh-mw li{border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;overflow-wrap:anywhere;display:grid;gap:4px}
       .dsh-mw-status{font-size:12px;opacity:.8;white-space:pre-wrap}
-      .dsh-mw button:focus-visible,.dsh-mw textarea:focus-visible,.dsh-mw summary:focus-visible{outline:2px solid var(--dsw-alias-brand-text);outline-offset:2px}
+      .dsh-mw button:focus-visible,.dsh-mw input:focus-visible,.dsh-mw select:focus-visible,.dsh-mw textarea:focus-visible,.dsh-mw summary:focus-visible{outline:2px solid var(--dsw-alias-brand-text);outline-offset:2px}
     `;
 
     function Launcher({ t, controller, useSessions, sessionId }) {
       const currentCwd = useSessions(state => state.byId[sessionId]?.cwd || '');
       const blank = () => ({ title: '', cwd: currentCwd, prompt: '', agentPreset: '' });
       const [tasks, setTasks] = React.useState(() => [blank(), blank()]);
+      const [sharedTask, setSharedTask] = React.useState(blank);
+      const [individualInitialized, setIndividualInitialized] = React.useState(false);
+      const [expanded, setExpanded] = React.useState(false);
+      const [count, setCount] = React.useState(2);
+      const [shared, setShared] = React.useState(true);
       const [text, setText] = React.useState('');
       const [batch, setBatch] = React.useState(null);
       const [busy, setBusy] = React.useState('');
       const [error, setError] = React.useState('');
       const [, redraw] = React.useState(0);
       React.useEffect(() => controller.subscribe(value => { setBatch(value); redraw(n => n + 1); }), [controller]);
-      const plan = () => tasks.map(({ agentPreset, ...task }) => ({ ...task, ...(agentPreset.trim() ? { agentPreset: agentPreset.trim() } : {}) }));
-      function update(index, key, value) { setTasks(list => list.map((task, i) => i === index ? { ...task, [key]: value } : task)); }
+      const plan = () => buildWindowTasks(shared ? [sharedTask] : tasks, count, shared, t('invalid'), index =>
+        sharedTask.title.trim() ? `${sharedTask.title.trim().slice(0, 110)} ${index}` : t('windowTitle', { index }));
+      function resize(value) {
+        setCount(value);
+        setTasks(list => Array.from({ length: Math.max(value, list.length) }, (_, index) => list[index] || blank()));
+      }
+      function changeShared(value) {
+        if (!value && !individualInitialized) {
+          setTasks(list => Array.from({ length: Math.max(count, list.length) }, (_, index) => index < count
+            ? { ...sharedTask, title: sharedTask.title.trim() ? `${sharedTask.title.trim().slice(0, 110)} ${index + 1}` : t('windowTitle', { index: index + 1 }) }
+            : list[index]));
+          setIndividualInitialized(true);
+        }
+        setShared(value);
+      }
+      function remove(index) {
+        if (count <= 1) return;
+        setTasks(list => list.filter((_, i) => i !== index));
+        setCount(value => value - 1);
+      }
+      function update(index, key, value) {
+        if (shared) setSharedTask(task => ({ ...task, [key]: value }));
+        else setTasks(list => list.map((task, i) => i === index ? { ...task, [key]: value } : task));
+      }
       async function prepare() {
         setError(''); setBusy('prepare');
         try { setBatch(await controller.prepare(plan())); }
@@ -182,17 +224,28 @@ window.__ModuleLoader__.load({
         finally { setBusy(''); }
       }
       function importJson() {
-        try { setTasks(normalizeTasks(JSON.parse(text), t('invalid')).map(task => ({ ...task, agentPreset: task.agentPreset || '' }))); setError(''); }
+        try {
+          const imported = normalizeTasks(JSON.parse(text), t('invalid')).map(task => ({ ...task, agentPreset: task.agentPreset || '' }));
+          setTasks(imported); setCount(imported.length); setIndividualInitialized(true); setShared(false); setError('');
+        }
         catch (e) { setError(e instanceof SyntaxError ? t('invalidJson') : e.message); }
       }
       const locked = !!busy || !!batch;
-      return h('details', { className: 'dsh-mw', open: controller.navigationError ? true : undefined },
-        h('style', null, CSS), h('summary', null, t('toggle')),
-        h('div', { className: 'dsh-mw-panel' },
+      const panelId = React.useId();
+      const isExpanded = expanded || !!controller.navigationError;
+      return h('section', { className: 'dsh-mw' },
+        h('style', null, CSS),
+        h('button', { type: 'button', 'aria-expanded': isExpanded, 'aria-controls': panelId, onClick: () => setExpanded(value => !value) }, t('toggle'), isExpanded ? ' ▴' : ' ▾'),
+        isExpanded && h('div', { className: 'dsh-mw-panel', id: panelId },
           controller.navigationError && h('p', { role: 'alert' }, t(controller.navigationError.key, controller.navigationError.values)),
           h('p', null, t('hint')),
-          !batch && tasks.map((task, i) => h('fieldset', { key: i, disabled: locked },
-            h('legend', null, t('task', { index: i + 1 })),
+          !batch && h('fieldset', { disabled: locked },
+            h('label', null, t('count'), h('select', { value: count, onChange: e => resize(Number(e.target.value)) },
+              ...Array.from({ length: 12 }, (_, i) => h('option', { key: i + 1, value: i + 1 }, i + 1)))),
+            h('label', { className: 'dsh-mw-choice' }, h('input', { type: 'checkbox', checked: shared, onChange: e => changeShared(e.target.checked) }), t('sameTask')),
+            h('p', null, t(shared ? 'syncHint' : 'individualHint'))),
+          !batch && (shared ? [sharedTask] : tasks.slice(0, count)).map((task, i) => h('fieldset', { key: i, disabled: locked },
+            h('legend', null, t(shared ? 'sameTask' : 'windowTitle', { index: i + 1 })),
             h('div', { className: 'dsh-mw-fields' },
               h('label', null, t('title'), h('input', { value: task.title, maxLength: 120, onChange: e => update(i, 'title', e.target.value) })),
               h('label', null, t('preset'), h('input', { value: task.agentPreset, placeholder: t('defaultPreset'), onChange: e => update(i, 'agentPreset', e.target.value) }))),
@@ -200,13 +253,13 @@ window.__ModuleLoader__.load({
             h('label', null, t('prompt'), h('textarea', { value: task.prompt, onChange: e => update(i, 'prompt', e.target.value) })),
             h('div', { className: 'dsh-mw-actions' },
               currentCwd && h('button', { type: 'button', onClick: () => update(i, 'cwd', currentCwd) }, t('useCurrent')),
-              h('button', { type: 'button', disabled: tasks.length === 1, onClick: () => setTasks(list => list.filter((_, index) => index !== i)) }, t('remove', { index: i + 1 }))))),
-          !batch && h('div', { className: 'dsh-mw-actions' }, h('button', { type: 'button', disabled: locked || tasks.length >= 12, onClick: () => setTasks(list => [...list, blank()]) }, t('add'))),
+              !shared && h('button', { type: 'button', disabled: count <= 1, onClick: () => remove(i) }, t('remove', { index: i + 1 }))))),
+          !batch && !shared && h('div', { className: 'dsh-mw-actions' }, h('button', { type: 'button', disabled: locked || count >= 12, onClick: () => resize(count + 1) }, t('add'))),
           !batch && h('details', { className: 'dsh-mw-json' }, h('summary', null, t('json')),
             h('label', null, t('plan'), h('textarea', { value: text, disabled: locked, spellCheck: false, onChange: e => setText(e.target.value) })),
             h('div', { className: 'dsh-mw-actions' },
               h('button', { type: 'button', disabled: locked, onClick: importJson }, t('import')),
-              h('button', { type: 'button', disabled: locked, onClick: () => setText(JSON.stringify(plan(), null, 2)) }, t('export')))),
+              h('button', { type: 'button', disabled: locked, onClick: () => { try { setText(JSON.stringify(plan(), null, 2)); setError(''); } catch (e) { setError(e.message); } } }, t('export')))),
           h('div', { className: 'dsh-mw-actions' },
             !batch && h('button', { type: 'button', disabled: !!busy, onClick: prepare }, t(busy === 'prepare' ? 'preparing' : 'prepare')),
             batch && (!batch.started || busy === 'start') && h('button', { type: 'button', disabled: !!busy || batch.started || !batch.rows.some(r => r.phase === 'ready'), onClick: start }, t(busy === 'start' ? 'starting' : 'start')),
@@ -257,6 +310,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale', 'uiWorkspace', 'sessions', 'workspaces'],
       createRunner,
+      buildWindowTasks,
       normalizeTasks,
       installTargetNavigation,
       apply(ctx) {
@@ -298,7 +352,7 @@ window.__ModuleLoader__.load({
           },
         });
         const api = {
-          version: '1.1.0', prepare: input => runner.prepare(input), start: (batch, options) => runner.start(batch, options),
+          version: '1.2.0', prepare: input => runner.prepare(input), start: (batch, options) => runner.start(batch, options),
           status: batch => runner.status(batch), open: row => runner.open(row, current),
           clear() { current = null; listeners.forEach(fn => fn(null)); },
           subscribe(fn) { listeners.add(fn); if (current) fn(current); return () => listeners.delete(fn); },
