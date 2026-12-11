@@ -1,0 +1,5 @@
+[
+  { "title": "窗口 1", "cwd": "C:\\Projects\\project-a", "prompt": "", "agentPreset": "standard" },
+  { "title": "窗口 2", "cwd": "C:\\Projects\\project-b", "prompt": "", "agentPreset": "standard" },
+  { "title": "窗口 3", "cwd": "C:\\Projects\\project-c", "prompt": "", "agentPreset": "standard" }
+]

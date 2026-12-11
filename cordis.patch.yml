@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-many-windows
+      name: dsh-many-windows
+      config: {}

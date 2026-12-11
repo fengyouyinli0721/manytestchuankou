@@ -1,0 +1,21 @@
+node_modules/
+*.tgz
+coverage/
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Added by dsh-github-autopush
+__pycache__/
+.venv/
+venv/
+dist/
+build/
+Thumbs.db
+*.pem
+*.key
+*.p12
+.credentials.yaml
+*.log
+.tmp/
